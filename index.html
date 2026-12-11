@@ -181,7 +181,7 @@ footer{text-align:center;color:var(--df);font-size:11px;margin-top:50px;line-hei
 @media(max-width:1100px){.G3{grid-template-columns:1fr}.G2{grid-template-columns:1fr}}
 
 /* ===== KPIs · grupos + metas + tendência + clicáveis ===== */
-#kG{display:flex;flex-direction:column;gap:20px}
+#kG,#kDep{display:flex;flex-direction:column;gap:20px}
 .kGrp .kGrpH{display:flex;align-items:center;gap:9px;font-family:var(--FD);font-size:11.5px;font-weight:600;
   letter-spacing:.5px;text-transform:uppercase;color:var(--dm);margin:0 2px 11px}
 .kGrp .kGrpH .gl{height:1px;flex:1;background:linear-gradient(90deg,var(--s2),transparent)}
@@ -277,6 +277,9 @@ footer{text-align:center;color:var(--df);font-size:11px;margin-top:50px;line-hei
 
   <div class="sec"><span class="br"></span> Indicadores principais <small id="kSc"></small><span id="kChip"></span></div>
   <div id="kG"></div>
+
+  <div class="sec"><span class="br"></span> Indicadores por departamento <small>cada departamento com seus próprios números · respeita os demais filtros</small></div>
+  <div id="kDep"></div>
 
   <div class="sec"><span class="br"></span> Mapa operacional do Piauí <small>municípios com chamados · cor = criticidade · filtro de situação ao lado</small></div>
   <div class="crd">
@@ -516,7 +519,8 @@ function filtCh(){
 function applyAll(){
   var base=filtCh();
   document.getElementById("kSc").textContent="("+fmt(base.length)+" chamados no filtro)";
-  bKPI(base);                 // KPIs sempre sobre o filtro-base (estáveis, servem de "barra de filtro")
+  bKPIDep(base);
+  bKPI(base.filter(function(o){var n=depNum(o);return n!==12&&n!==13;})); // 12 e 13 fora dos indicadores                 // KPIs sempre sobre o filtro-base (estáveis, servem de "barra de filtro")
   var d=base.filter(kpiMatch); // gráficos/mapa/tabela respeitam também o KPI clicado
   bCharts(d);bMap();bTable(d);bFin(d);
 }
@@ -671,6 +675,55 @@ function bKPI(d){
   if(chip)chip.innerHTML=KPI_FILTER?'<span class="kChip" onclick="limparKpiFilter()">Filtro: '+esc(KPI_FILTER.label)+' <i class="fa-solid fa-xmark"></i></span>':"";
 
   document.querySelectorAll(".kC").forEach(function(k,i){setTimeout(function(){k.classList.add("in");},i*20);});
+}
+
+/* ===== KPIs POR DEPARTAMENTO ===== */
+var DEP_IND=[
+  {n:7, nome:"Manuten\u00e7\u00e3o de Kit Polo",ic:"fa-screwdriver-wrench"},
+  {n:9, nome:"Infraestrutura interna e predial",ic:"fa-building"},
+  {n:10,nome:"Instala\u00e7\u00e3o de Sala Modelo",ic:"fa-chalkboard-user"},
+  {n:11,nome:"Instala\u00e7\u00e3o / desinstala\u00e7\u00e3o de Kit Polo",ic:"fa-truck-ramp-box"}
+]; /* 12 e 13: sem indicador */
+function depNum(o){var m=(g(o,"Departamento")||"").match(/^["\s]*(\d+)/);return m?+m[1]:null;}
+function bKPIDep(base){
+  var el=document.getElementById("kDep");if(!el)return;
+  var html=DEP_IND.map(function(dp){
+    var d=base.filter(function(o){return depNum(o)===dp.n;});
+    var tot=d.length,conc=d.filter(function(o){return !ehAtivo(o);}).length,ativos=tot-conc;
+    var pend=d.filter(function(o){return sCls(g(o,"Status"))==="pendente";}).length;
+    var over96=d.filter(ehOver96).length,semTec=d.filter(semTecnico).length,alta=d.filter(function(o){return ehAtivo(o)&&ehPrioAlta(o);}).length;
+    var resol=[],noPrazo=0,comPrev=0;
+    d.forEach(function(o){var ab=pD(g(o,"Data de Abertura")),en=pD(g(o,"Data Encerramento")),pv=pD(g(o,"Data Prevista"));
+      if(en&&ab){var dias=(en-ab)/86400000;if(dias>=0&&dias<400){resol.push(dias);if(pv){comPrev++;if(en<=pv)noPrazo++;}}}});
+    var tmr=resol.length?resol.reduce(function(a,b){return a+b;},0)/resol.length:null;
+    var sla=comPrev?Math.round(noPrazo/comPrev*100):null;
+    var taxa=tot?Math.round(conc/tot*100):null;
+    var tm=topN(tly(d.filter(ehAtivo),function(o){return g(o,"T\u00e9cnico Respons\u00e1vel")||null;}),1);
+    var mm=topN(tly(d.filter(ehAtivo),function(o){return g(o,"Munic\u00edpio")||null;}),1);
+    var cards=[
+      {ic:"fa-headset",cor:"Cgold",val:tot,lbl:"Total de chamados"},
+      {ic:"fa-folder-open",cor:"Cbl",val:ativos,lbl:"Em aberto"},
+      {ic:"fa-circle-check",cor:"Cgn",val:conc,lbl:"Conclu\u00eddos"},
+      {ic:"fa-hourglass-half",cor:"Camb",val:pend,lbl:"Pendentes"},
+      {ic:"fa-gauge-high",cor:"Cgn",val:sla!=null?sla+"%":"\u2014",raw:sla,lbl:"SLA no prazo",meta:sla!=null?{alvo:90,baixo:false,suf:"%"}:null},
+      {ic:"fa-stopwatch",cor:"Camb",val:tmr!=null?tmr.toLocaleString("pt-BR",{maximumFractionDigits:1})+" d":"\u2014",raw:tmr,lbl:"TMR (tempo m\u00e9dio)",meta:tmr!=null?{alvo:5,baixo:true,suf:" d"}:null},
+      {ic:"fa-square-poll-vertical",cor:"Cgn",val:taxa!=null?taxa+"%":"\u2014",raw:taxa,lbl:"Taxa de conclus\u00e3o",meta:taxa!=null?{alvo:70,baixo:false,suf:"%"}:null},
+      {ic:"fa-clock-rotate-left",cor:"Cre",val:over96,raw:over96,lbl:"Abertos h\u00e1 +96h",meta:{alvo:0,baixo:true}},
+      {ic:"fa-triangle-exclamation",cor:"Cre",val:alta,lbl:"Prioridade alta (abertos)"},
+      {ic:"fa-user-slash",cor:"Camb",val:semTec,raw:semTec,lbl:"Sem t\u00e9cnico",meta:{alvo:0,baixo:true}}
+    ];
+    var cHtml=cards.map(function(k){
+      var meta=k.meta?metaLine(k.raw,k.meta.alvo,k.meta.baixo,k.meta.suf):{estado:"",html:""};
+      return '<div class="kC in '+k.cor+(meta.estado==="bad"?" sBad":"")+'"><div class="gw"></div><div class="kTop"><div class="ki"><i class="fa-solid '+k.ic+'"></i></div></div>'+
+        '<div class="kv">'+(typeof k.val==="number"?fmt(k.val):k.val)+'</div><div class="kl">'+k.lbl+'</div>'+meta.html+'</div>';
+    }).join("");
+    var info=[];
+    if(tm.length)info.push("Maior carga: <b>"+esc(tm[0][0])+"</b> ("+tm[0][1]+")");
+    if(mm.length)info.push("Munic\u00edpio com mais abertos: <b>"+esc(mm[0][0])+"</b> ("+mm[0][1]+")");
+    var ins=tot?(info.length?'<div class="insight" style="margin-top:10px"><i class="fa-solid fa-lightbulb"></i> '+info.join(" \u00b7 ")+'</div>':""):'<div class="insight" style="margin-top:10px"><i class="fa-solid fa-circle-info"></i> Nenhum chamado deste departamento no filtro atual.</div>';
+    return '<div class="kGrp"><div class="kGrpH"><i class="fa-solid '+dp.ic+'" style="color:var(--gold)"></i>'+dp.n+' \u00b7 '+dp.nome+'<span class="gl"></span></div><div class="kG">'+cHtml+'</div>'+ins+'</div>';
+  }).join("");
+  el.innerHTML=html;
 }
 
 /* ===== GRÁFICOS ===== */
